@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family Secret Santa</title>
+<style>
+:root{color-scheme:light;--red:#b42332;--green:#176b45;--ink:#20252b;--muted:#667085;--line:#e5e7eb}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#fff7f0,#f0faf4);font:16px system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);min-height:100vh}
+main{max-width:620px;margin:0 auto;padding:28px 18px 48px}.hero{text-align:center;padding:18px 8px 24px}.hero .emoji{font-size:54px}.hero h1{margin:6px 0;font-size:clamp(27px,6vw,38px)}.hero p{color:var(--muted);margin:4px}
+.card{background:white;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 8px 28px #1822300d;margin:14px 0}
+h2{font-size:20px;margin:0 0 12px}.hint{font-size:14px;color:var(--muted);line-height:1.5}
+textarea{width:100%;min-height:190px;padding:13px;border:1px solid #cfd4dc;border-radius:12px;font:inherit;resize:vertical}
+button{border:0;border-radius:12px;padding:13px 17px;font:600 15px system-ui;cursor:pointer}
+.primary{background:var(--green);color:white;width:100%;margin-top:12px}.secondary{background:#edf5ef;color:var(--green)}.danger{background:#fff0f0;color:#a21b2b}
+.result{display:none}.linkrow{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:10px;margin:10px 0;min-width:0}.linkrow div{flex:1;min-width:0}.linkrow strong{display:block}.linkrow a{display:block;font-size:12px;overflow-wrap:anywhere;color:#175c9b}.linkrow button{padding:9px 11px;flex-shrink:0}.notice{background:#fff8e7;border:1px solid #f2dfae;border-radius:12px;padding:12px;font-size:13px;line-height:1.5}
+.reveal{text-align:center;padding:30px 12px}.reveal .gift{font-size:55px}.reveal .person{font-size:30px;font-weight:750;color:var(--red);margin:12px 0}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:12px}
+</style>
+</head>
+<body>
+<main>
+<header class="hero"><div class="emoji">🎅🎁</div><h1>Family Secret Santa</h1><p>One family, ten surprises. Let the gifting begin!</p></header>
+
+<section class="card" id="organizer">
+<h2>🎄 Organizer: create the draw</h2>
+<p class="hint">Enter all 10 names, one per line. Generate a separate private link for each person and send each link only to its recipient.</p>
+<textarea id="names" placeholder="Aarav&#10;Priya&#10;..."></textarea>
+<button class="primary" id="generate">Generate private links</button>
+<p class="hint" id="error" role="alert"></p>
+</section>
+
+<section class="card result" id="results">
+<h2>🤫 Private links</h2>
+<div class="notice">Send each person only their own link. Anyone with a person's link can see that person's assignment. Do not post this full list in the family group.</div>
+<div id="links"></div>
+<button class="secondary" id="copyall">Copy all links</button>
+<button class="danger" id="reset" style="margin-left:6px">Start over</button>
+</section>
+
+<section class="card result reveal" id="recipient">
+<div class="gift">🎁</div>
+<p class="hint">HELLO, <strong id="giver"></strong>!</p>
+<p>Your Secret Santa gift goes to:</p>
+<div class="person" id="target"></div>
+<p class="hint">Keep it a secret. Don't reveal your recipient!</p>
+</section>
+<footer>Made for a merry family Christmas ❤️</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function encode(obj){const bytes=new TextEncoder().encode(JSON.stringify(obj));let s='';bytes.forEach(b=>s+=String.fromCharCode(b));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function decode(s){s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const raw=atob(s);const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(bytes));}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function makeDerangement(names){
+  // Retry shuffled permutations until nobody draws themselves.
+  let recipients=[...names],tries=0;
+  do{recipients=shuffle([...names]);tries++;}while(recipients.some((n,i)=>n.toLocaleLowerCase()===names[i].toLocaleLowerCase())&&tries<10000);
+  if(recipients.some((n,i)=>n.toLocaleLowerCase()===names[i].toLocaleLowerCase()))throw Error('Could not create a valid draw. Please try again.');
+  return recipients;
+}
+const token=location.hash.slice(1);
+if(token){
+ try{
+  const data=decode(token);
+  if(!data.giver||!data.recipient)throw Error('Invalid link');
+  $('organizer').style.display='none';$('recipient').classList.remove('result');
+  $('giver').textContent=data.giver;$('target').textContent=data.recipient;
+ }catch(e){$('organizer').innerHTML='<h2>Link not recognised</h2><p class="hint">Please ask the organizer to send your private link again.</p>';}
+}
+$('generate').addEventListener('click',()=>{
+ const names=$('names').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const normalized=names.map(x=>x.toLocaleLowerCase());
+ if(names.length!==10){$('error').textContent=`Please enter exactly 10 names. You entered ${names.length}.`;return;}
+ if(new Set(normalized).size!==10){$('error').textContent='Names must be unique. Add a surname or nickname if two people share a name.';return;}
+ try{
+  const recipients=makeDerangement(names);
+  const base=location.href.split('#')[0];
+  const items=names.map((giver,i)=>({giver,recipient:recipients[i],url:base+'#'+encode({giver,recipient:recipients[i]})}));
+  $('links').innerHTML='';
+  items.forEach(item=>{
+   const row=document.createElement('div');row.className='linkrow';
+   const info=document.createElement('div');const title=document.createElement('strong');title.textContent=item.giver;
+   const link=document.createElement('a');link.href=item.url;link.textContent=item.url;
+   info.append(title,link);
+   const btn=document.createElement('button');btn.className='secondary';btn.textContent='Copy';
+   btn.addEventListener('click',async()=>{await navigator.clipboard.writeText(item.url);btn.textContent='Copied!';setTimeout(()=>btn.textContent='Copy',1300);});
+   row.append(info,btn);$('links').append(row);
+  });
+  $('results').style.display='block';$('error').textContent='Draw created! Copy and send each private link individually.';
+  $('results').scrollIntoView({behavior:'smooth'});
+ }catch(e){$('error').textContent=e.message;}
+});
+$('copyall').addEventListener('click',async()=>{
+ const text=[...$('links').querySelectorAll('.linkrow')].map(r=>r.querySelector('strong').textContent+' — '+r.querySelector('a').href).join('\n');
+ await navigator.clipboard.writeText(text);$('copyall').textContent='Copied!';setTimeout(()=>$('copyall').textContent='Copy all links',1500);
+});
+$('reset').addEventListener('click',()=>{$('results').style.display='none';$('names').value='';$('error').textContent='';window.scrollTo({top:0,behavior:'smooth'});});
+</script>
+</body>
+</html>
